@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -413,7 +412,7 @@ func TestConcurrentUpdatesDoNotLoseRepositories(t *testing.T) {
 func TestReadersNeverSeePartialSave(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
-	if err := Save(path, Config{Version: 1}); err != nil {
+	if err := Save(path, Config{Version: 1, Repositories: []string{filepath.Join(dir, "repo-0000")}}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -426,22 +425,27 @@ func TestReadersNeverSeePartialSave(t *testing.T) {
 				return
 			default:
 			}
-			data, err := os.ReadFile(path)
+			cfg, err := Load(path)
 			if err != nil {
 				readerErr <- err
 				return
 			}
-			var cfg Config
-			if err := json.Unmarshal(data, &cfg); err != nil {
-				readerErr <- fmt.Errorf("reader saw partial JSON: %w", err)
+			if cfg.Version != 1 || len(cfg.Repositories) == 0 || (len(cfg.Repositories)-1)%50 != 0 {
+				readerErr <- fmt.Errorf("reader saw an incomplete config: %+v", cfg)
 				return
+			}
+			for j, repo := range cfg.Repositories {
+				if repo != filepath.Join(dir, fmt.Sprintf("repo-%04d", j)) {
+					readerErr <- fmt.Errorf("reader saw an incomplete repository list: %v", cfg.Repositories)
+					return
+				}
 			}
 		}
 	}()
 	for i := range 15 {
-		paths := make([]string, i*50)
+		paths := make([]string, 1+i*50)
 		for j := range paths {
-			paths[j] = filepath.Join(dir, fmt.Sprintf("repo-%d", j))
+			paths[j] = filepath.Join(dir, fmt.Sprintf("repo-%04d", j))
 		}
 		if err := Save(path, Config{Version: 1, Repositories: paths}); err != nil {
 			close(done)

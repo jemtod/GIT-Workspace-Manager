@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +11,34 @@ import (
 	"testing"
 	"time"
 )
+
+func TestConfigReaderKeepsSnapshotDuringWindowsReplacement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	oldRepo := filepath.Join(filepath.Dir(path), "old-repo")
+	if err := Save(path, Config{Version: 1, Repositories: []string{oldRepo}}); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := openConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	newRepo := filepath.Join(filepath.Dir(path), "new-repo")
+	if err := Save(path, Config{Version: 1, Repositories: []string{newRepo}}); err != nil {
+		t.Fatal(err)
+	}
+	var original Config
+	if err := json.NewDecoder(reader).Decode(&original); err != nil {
+		t.Fatal(err)
+	}
+	if original.Version != 1 || len(original.Repositories) != 1 || original.Repositories[0] != oldRepo {
+		t.Fatalf("reader lost its original snapshot: %+v", original)
+	}
+	updated, err := Load(path)
+	if err != nil || updated.Version != 1 || len(updated.Repositories) != 1 || updated.Repositories[0] != newRepo {
+		t.Fatalf("reader did not load the replacement: %+v, %v", updated, err)
+	}
+}
 
 func TestSaveWaitsForWindowsReader(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")

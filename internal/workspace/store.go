@@ -57,7 +57,7 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	file, err := os.Open(path)
+	file, err := openConfig(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return Config{Version: configVersion, Repositories: []string{}}, nil
 	}
@@ -129,7 +129,12 @@ func configPath(path string) (string, error) {
 	probe := filepath.Clean(abs)
 	var missing []string
 	for {
-		resolved, resolveErr := filepath.EvalSymlinks(probe)
+		var resolved string
+		resolveErr := retryFileOperation(context.Background(), func() error {
+			var err error
+			resolved, err = filepath.EvalSymlinks(probe)
+			return err
+		})
 		if resolveErr == nil {
 			for i := len(missing) - 1; i >= 0; i-- {
 				resolved = filepath.Join(resolved, missing[i])
