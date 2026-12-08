@@ -91,7 +91,7 @@ func Save(path string, cfg Config) error {
 		return err
 	}
 	return withLock(context.Background(), path, func() error {
-		return save(path, cfg)
+		return save(context.Background(), path, cfg)
 	})
 }
 
@@ -114,7 +114,7 @@ func Update(ctx context.Context, path string, fn func(*Config) error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return save(path, cfg)
+		return save(ctx, path, cfg)
 	})
 }
 
@@ -182,7 +182,7 @@ func normalize(cfg Config) (Config, error) {
 	return cfg, nil
 }
 
-func save(path string, cfg Config) error {
+func save(ctx context.Context, path string, cfg Config) error {
 	normalized, err := normalize(cfg)
 	if err != nil {
 		return err
@@ -213,7 +213,7 @@ func save(path string, cfg Config) error {
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close workspace config: %w", err)
 	}
-	if err := os.Rename(tempPath, path); err != nil {
+	if err := retryFileOperation(ctx, func() error { return os.Rename(tempPath, path) }); err != nil {
 		return fmt.Errorf("replace workspace config: %w", err)
 	}
 	return nil
@@ -237,7 +237,11 @@ func withLock(ctx context.Context, path string, fn func() error) (err error) {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("wait for workspace config lock %q: %w", lockPath, err)
 		}
-		file, err = os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		err = retryFileOperation(ctx, func() error {
+			var openErr error
+			file, openErr = os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			return openErr
+		})
 		if err == nil {
 			break
 		}

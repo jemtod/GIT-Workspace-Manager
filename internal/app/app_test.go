@@ -404,6 +404,10 @@ func TestFetchAllUpdatesTrackingWithoutMerging(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := git(t, consumer, "rev-parse", "HEAD")
+	beforeContents, err := os.ReadFile(filepath.Join(consumer, "tracked.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	writeFile(t, filepath.Join(producer, "tracked.txt"), "remote update\n")
 	commitAll(t, producer, "remote update")
 	git(t, producer, "push", "--quiet")
@@ -430,7 +434,7 @@ func TestFetchAllUpdatesTrackingWithoutMerging(t *testing.T) {
 	if head := git(t, consumer, "rev-parse", "HEAD"); head != before {
 		t.Fatalf("fetch moved working HEAD: %s, want %s", head, before)
 	}
-	if contents, err := os.ReadFile(filepath.Join(consumer, "tracked.txt")); err != nil || string(contents) != "initial\n" {
+	if contents, err := os.ReadFile(filepath.Join(consumer, "tracked.txt")); err != nil || !bytes.Equal(contents, beforeContents) {
 		t.Fatalf("fetch changed checked-out file: %q, %v", contents, err)
 	}
 	git(t, consumer, "remote", "set-url", "origin", filepath.Join(root, "missing-remote.git"))
